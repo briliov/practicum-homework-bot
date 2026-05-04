@@ -1,114 +1,178 @@
-from dotenv import load_dotenv
 from telebot import TeleBot
 
 import requests
+from requests import Response
 from http import HTTPStatus
-import os
 import time
 import logging
 
-logging.basicConfig(filename='py_log.log', filemode='w')
+from constants import (
+    PRACTICUM_TOKEN,
+    TELEGRAM_TOKEN,
+    TELEGRAM_CHAT_ID,
+    RETRY_PERIOD,
+    ENDPOINT,
+    HEADERS,
+    HOMEWORK_VERDICTS,
+)
+from errors import LoggingError, LoggingCriticalError
 
 
-load_dotenv()
-
-PRACTICUM_TOKEN = os.getenv('PRACTICUM_TOKEN')
-TELEGRAM_TOKEN = os.getenv('TOKEN')
-TELEGRAM_CHAT_ID = 7790242011
-
-RETRY_PERIOD = 600
-ENDPOINT = 'https://practicum.yandex.ru/api/user_api/homework_statuses/'
-HEADERS = {'Authorization': f'OAuth {PRACTICUM_TOKEN}'}
-
-
-HOMEWORK_VERDICTS = {
-    'approved': 'Работа проверена: ревьюеру всё понравилось. Ура!',
-    'reviewing': 'Работа взята на проверку ревьюером.',
-    'rejected': 'Работа проверена: у ревьюера есть замечания.',
-}
+logging.basicConfig(
+    filename='py_log.log',
+    format='%(asctime)s [%(levelname)s] %(message)s',
+    filemode='w',
+)
 
 
 def check_tokens():
-    """Проверяет наличие токенов."""
-    if not all([TELEGRAM_TOKEN, TELEGRAM_TOKEN, PRACTICUM_TOKEN]):
-        msg: str = 'Необходимо указать переменные окружения'
-        logging.critical(msg)
-        raise ValueError(msg)
+    """
+    Проверяет доступность переменных окружения, необходимых для работы \
+    программы.
+
+    Args
+    ----
+    None : Функция не принимает аргументов.
+
+    Raises
+    ------
+    LoggingCriticalError : Возникает при отсутствии одной или нескольких \
+    переменных окружения и логгируется критическая ошибка.
+
+    Returns
+    -------
+    Out : Ничего не возвращает.
+    """
+    if not all([TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, PRACTICUM_TOKEN]):
+        raise LoggingCriticalError('Необходимо указать переменные окружения')
 
 
-def send_message(bot, message):
-    """Отправляет сообщение в чат с пользователем."""
+def send_message(bot: TeleBot, message: str) -> None:
+    """
+    Отправляет сообщение в чат с пользователем.
+
+    Args
+    ----
+    bot (Telebot) : Экземпляр Telegram бота.
+    message (str) : Передаваемое пользователю сообщение.
+
+    Raises
+    ------
+    Exception : Возникает при ошибке отправки сообщения в Telegram чат и \
+    логгируется ошибка.
+
+    Returns
+    -------
+    Out : Ничего не возвращает, но отправляет сообщение в Telegram чат.
+    """
     try:
-        bot.send_message(
-            chat_id=TELEGRAM_CHAT_ID,
-            text=message,
-        )
+        bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=message)
         logging.debug(f'Успешно отправлено {message=}')
-    except Exception as e:
-        logging.error(
-            f'Возникла ошибка при отправке сообщения в Telegram: {e}')
+    except Exception as error:
+        LoggingError(f'Ошибка при отправке сообщения в Telegram: {error}')
 
 
 def get_api_answer(timestamp: int = 0) -> dict:
     """
-    Делает запрос к единственному эндпоинту API-сервиса.
-    В качестве параметра в функцию передаётся временная метка.
-    В случае успешного запроса должна вернуть ответ API,
-    приведя его из формата JSON к типам данных Python.
+    Делает запрос к единственному эндпоинту API-сервиса Практикум.Домашка \
+    с момента, указанного в timestamp.
+
+    Args
+    ----
+    timestamp (int) : Временная метка в формате Unix, с которой начинается \
+    поиск домашних работ. По умолчанию - 0, что означает, что будут \
+    возвращены все домашние работы.
+
+    Raises
+    ------
+    ConnectionError : Возникает при недоступности эндпоинта и логгируется \
+    ошибка.
+    ResponseError : Возникает при ошибке запроса к API и логгируется ошибка
+
+    Returns
+    -------
+    dict : Ответ API, приведённый к типам данных Python.
     """
-    url = 'https://practicum.yandex.ru/api/user_api/homework_statuses/'
-    headers = {'Authorization': f'OAuth {PRACTICUM_TOKEN}'}
-    payload = {'from_date': timestamp}
     try:
-        response = requests.get(url, headers=headers, params=payload)
-    except requests.exceptions.RequestException as error:
-        raise ConnectionError(f'Ошибка при запросе к основному API: {error}')
-    if response.status_code != HTTPStatus.OK:
-        raise Exception(f'Эндпоинт {ENDPOINT} недоступен. Код ответа:'
-                        f' {response.status_code}')
-    return response.json()
+        response: Response = requests.get(
+            ENDPOINT, headers=HEADERS, params={'from_date': timestamp})
+        if response.status_code != HTTPStatus.OK:
+            raise ConnectionError(f'Эндпоинт {ENDPOINT} недоступен. '
+                                  f'Код ответа: {response.status_code}')
+        return response.json()
+    except Exception as error:
+        raise LoggingError(f'Ошибка при запросе к основному API: {error}')
 
 
-def check_response(response: dict) -> dict | None:
+def check_response(response: dict) -> None:
     """
     Проверяет ответ API на соответствие документации из урока.
     В качестве параметра функция получает ответ API, приведённый к типам данных
     Python.
+
+    Args
+    ----
+    response (dict) : Ответ API, приведённый к типам данных Python.
+
+    Raises
+    ------
+    TypeError : Возникает при несоответствии типа данных ответа API и \
+    логгируется ошибка.
+    KeyError : Возникает при отсутствии ключа 'homeworks' в ответе API и \
+    логгируется ошибка.
+    TypeError : Возникает при несоответствии типа данных по ключу 'homeworks' \
+    и логгируется ошибка.
+
+    Returns
+    -------
+    Out : Ничего не возвращает, но проверяет ответ API на соответствие \
+    документации из урока.
     """
-    if not isinstance(response, dict):
-        raise TypeError('Ответ должен быть в виде словаря.')
+    try:
+        if not isinstance(response, dict):
+            raise TypeError('Ответ должен быть в виде словаря.')
 
-    homeworks_key: str = 'homeworks'
+        if (homeworks_key := 'homeworks') not in response.keys():
+            raise KeyError(f'Ключа {homeworks_key} нет в словаре.')
+        homeworks = response.get(homeworks_key)
 
-    if homeworks_key not in response.keys():
-        raise KeyError(f'Ключа {homeworks_key} нет в словаре.')
-
-    homeworks = response.get(homeworks_key)
-
-    if not isinstance(homeworks, list):
-        raise TypeError(f'Значение ключа {homeworks_key} должен быть списком.')
-
-    if homeworks:
-        return homeworks[0]
-    return None
+        if not isinstance(homeworks, list):
+            raise TypeError(f'Значение ключа {homeworks_key} должен быть'
+                            'списком.')
+    except Exception as error:
+        LoggingError(f'Ошибка при проверке ответа API: {error}')
+        raise error
 
 
 def parse_status(homework: dict) -> str:
     """
-    Извлекает из информации о конкретной домашней работе статус этой работы.
-    В качестве параметра функция получает только один элемент из списка
-    домашних работ. В случае успеха функция возвращает подготовленную для
-    отправки в Telegram строку, содержащую один из вердиктов словаря
-    `HOMEWORK_VERDICTS`.
+    Извлекает из информации о конкретной домашней работе статус этой работы \
+    и формирует подготовленную для отправки в Telegram строку с одним из \
+    вердиктов словаря `HOMEWORK_VERDICTS`, в зависимости от статуса.
+
+    Args
+    ----
+    homework (dict) : Словарь с информацией о конкретной домашней работе.
+
+    Raises
+    ------
+    KeyError : Возникает при отсутствии ключей 'homework_name' или 'status' в \
+    словаре `homework` и логгируется ошибка.
+    KeyError : Возникает при отсутствии статуса домашней работы в словаре \
+    `HOMEWORK_VERDICTS` и логгируется ошибка.
+
+    Returns
+    -------
+    str : Подготовленная для отправки в Telegram строка, содержащая один из \
+    вердиктов словаря `HOMEWORK_VERDICTS`.
     """
-    if (homework_name_key := 'homework_name') not in homework:
-        raise KeyError(f'В {homework=} нет ключа {homework_name_key=} ')
-    homework_name: str = homework[homework_name_key]
-
-    if (status := homework['status']) not in HOMEWORK_VERDICTS.keys():
-        raise KeyError(f'В {homework=} нет {status=}.')
-    verdict: str = HOMEWORK_VERDICTS[status]
-
+    try:
+        homework_name: str = homework['homework_name']
+        status = homework['status']
+        verdict: str = HOMEWORK_VERDICTS[status]
+    except Exception as error:
+        raise LoggingError(f'Ошибка при извлечении статуса домашней работы: '
+                           f'{error}')
     return f'Изменился статус проверки работы "{homework_name}". {verdict}'
 
 
@@ -119,20 +183,25 @@ def main():
     bot = TeleBot(TELEGRAM_TOKEN)  # type: ignore
 
     timestamp = int(time.time())
+    timestamp = 0
 
-    prv_message: str = ''
+    prv_message: str | None = None
     while True:
         try:
             answer: dict = get_api_answer(timestamp)
-            homework: dict = check_response(answer)
-            message: str = parse_status(homework)
-            if message != prv_message:
-                send_message(bot, message)
-                prv_message: str = message
+            check_response(answer)
+            if (homeworks := answer['homeworks']):
+                last_homework = homeworks[0]
+                message: str = parse_status(last_homework)
+                if message != prv_message:
+                    send_message(bot, message)
+                    prv_message: str | None = message
+            else:
+                logging.debug('Нет новых статусов домашних работ.')
         except Exception as error:
-            msg = f'Сбой в работе программы: {error}'
-            send_message(bot, msg)
-        time.sleep(600)
+            LoggingError((failure := f'Сбой в работе программы: {error}'))
+            send_message(bot, failure)
+        time.sleep(RETRY_PERIOD)
 
 
 if __name__ == '__main__':
