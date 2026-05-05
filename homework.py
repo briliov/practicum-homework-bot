@@ -1,4 +1,7 @@
+import sys
+
 from telebot import TeleBot
+from telebot.apihelper import ApiException
 
 import requests
 from requests import Response
@@ -18,16 +21,26 @@ from constants import (
 from errors import LoggingError, LoggingCriticalError
 
 
-logging.basicConfig(
-    filename='py_log.log',
-    format='%(asctime)s [%(levelname)s] %(message)s',
-    filemode='w',
+logger = logging.getLogger(__name__)
+handler = logging.StreamHandler(sys.stdout)
+formatter = logging.Formatter(
+    fmt='%(asctime)s [%(levelname)s] %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S',
 )
+handler.setFormatter(formatter)
+logger.addHandler(handler)
 
 
-def check_tokens():
+"""
+Я конечно убрал \\ из DocSring'ов, но как по мне отображение при наведении на
+функцию в IDE стало хуже, чем было: теперь не корректно отображается перенос
+строки.
+"""
+
+
+def check_tokens() -> None:
     """
-    Проверяет доступность переменных окружения, необходимых для работы \
+    Проверяет доступность переменных окружения, необходимых для работы
     программы.
 
     Args
@@ -36,18 +49,23 @@ def check_tokens():
 
     Raises
     ------
-    LoggingCriticalError : Возникает при отсутствии одной или нескольких \
-    переменных окружения и логгируется критическая ошибка.
+    LoggingCriticalError : Возникает при отсутствии переменных окружения и
+    логгируется критическая ошибка.
 
     Returns
     -------
     Out : Ничего не возвращает.
     """
-    if not all([TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, PRACTICUM_TOKEN]):
-        raise LoggingCriticalError('Необходимо указать переменные окружения')
+    tokens = (PRACTICUM_TOKEN, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID)
+
+    if missing := {f'{token=}' for token in tokens if not token}:
+        raise LoggingCriticalError(
+            'Необходимо указать все переменные окружения: '
+            f'{", ".join(missing)}',
+        )
 
 
-def send_message(bot: TeleBot, message: str) -> None:
+def send_message(bot: TeleBot, message: str) -> bool:
     """
     Отправляет сообщение в чат с пользователем.
 
@@ -58,36 +76,38 @@ def send_message(bot: TeleBot, message: str) -> None:
 
     Raises
     ------
-    Exception : Возникает при ошибке отправки сообщения в Telegram чат и \
+    ApiException : Возникает при ошибке отправки сообщения в Telegram чат и
     логгируется ошибка.
 
     Returns
     -------
-    Out : Ничего не возвращает, но отправляет сообщение в Telegram чат.
+    bool : True, если сообщение успешно отправлено, иначе False.
     """
     try:
         bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=message)
-        logging.debug(f'Успешно отправлено {message=}')
-    except Exception as error:
+    except ApiException as error:
         LoggingError(f'Ошибка при отправке сообщения в Telegram: {error}')
+        return False
+    logger.debug(f'Успешно отправлено {message=}')
+    return True
 
 
 def get_api_answer(timestamp: int = 0) -> dict:
     """
-    Делает запрос к единственному эндпоинту API-сервиса Практикум.Домашка \
+    Делает запрос к единственному эндпоинту API-сервиса Практикум.Домашка
     с момента, указанного в timestamp.
 
     Args
     ----
-    timestamp (int) : Временная метка в формате Unix, с которой начинается \
-    поиск домашних работ. По умолчанию - 0, что означает, что будут \
+    timestamp (int) : Временная метка в формате Unix, с которой начинается
+    поиск домашних работ. По умолчанию - 0, что означает, что будут
     возвращены все домашние работы.
 
     Raises
     ------
-    ConnectionError : Возникает при недоступности эндпоинта и логгируется \
-    ошибка.
-    ResponseError : Возникает при ошибке запроса к API и логгируется ошибка
+    LoggingError : Возникает при ошибке запроса к API и логгируется ошибка.
+    LoggingError : Возникает при несоответствии ответа API ожиданиям и
+    логгируется ошибка.
 
     Returns
     -------
@@ -96,12 +116,18 @@ def get_api_answer(timestamp: int = 0) -> dict:
     try:
         response: Response = requests.get(
             ENDPOINT, headers=HEADERS, params={'from_date': timestamp})
-        if response.status_code != HTTPStatus.OK:
-            raise ConnectionError(f'Эндпоинт {ENDPOINT} недоступен. '
-                                  f'Код ответа: {response.status_code}')
-        return response.json()
-    except Exception as error:
+    except requests.exceptions.RequestException as error:
         raise LoggingError(f'Ошибка при запросе к основному API: {error}')
+
+    try:
+        if response.status_code != HTTPStatus.OK:
+            raise LoggingError(
+                f'Ответ API не соответствует ожиданиям: {response.status_code}'
+                ' != 200')
+    except LoggingError as error:
+        raise LoggingError(f'Ошибка при обработке ответа API: {error}')
+
+    return response.json()
 
 
 def check_response(response: dict) -> None:
@@ -130,15 +156,16 @@ def check_response(response: dict) -> None:
     """
     try:
         if not isinstance(response, dict):
-            raise TypeError('Ответ должен быть в виде словаря.')
+            raise TypeError('Ответ API не является словарём: ',
+                            f'{type(response)} != dict')
 
         if (homeworks_key := 'homeworks') not in response.keys():
             raise KeyError(f'Ключа {homeworks_key} нет в словаре.')
-        homeworks = response.get(homeworks_key)
+        homeworks = response[homeworks_key]
 
         if not isinstance(homeworks, list):
             raise TypeError(f'Значение ключа {homeworks_key} должен быть'
-                            'списком.')
+                            f'списком: {type(homeworks)} != list')
     except Exception as error:
         LoggingError(f'Ошибка при проверке ответа API: {error}')
         raise error
@@ -146,8 +173,8 @@ def check_response(response: dict) -> None:
 
 def parse_status(homework: dict) -> str:
     """
-    Извлекает из информации о конкретной домашней работе статус этой работы \
-    и формирует подготовленную для отправки в Telegram строку с одним из \
+    Извлекает из информации о конкретной домашней работе статус этой работы
+    и формирует подготовленную для отправки в Telegram строку с одним из
     вердиктов словаря `HOMEWORK_VERDICTS`, в зависимости от статуса.
 
     Args
@@ -156,23 +183,29 @@ def parse_status(homework: dict) -> str:
 
     Raises
     ------
-    KeyError : Возникает при отсутствии ключей 'homework_name' или 'status' в \
+    KeyError : Возникает при отсутствии ключей 'homework_name' или 'status' в
     словаре `homework` и логгируется ошибка.
-    KeyError : Возникает при отсутствии статуса домашней работы в словаре \
+    KeyError : Возникает при отсутствии статуса домашней работы в словаре
     `HOMEWORK_VERDICTS` и логгируется ошибка.
 
     Returns
     -------
-    str : Подготовленная для отправки в Telegram строка, содержащая один из \
+    str : Подготовленная для отправки в Telegram строка, содержащая один из
     вердиктов словаря `HOMEWORK_VERDICTS`.
     """
-    try:
-        homework_name: str = homework['homework_name']
-        status = homework['status']
-        verdict: str = HOMEWORK_VERDICTS[status]
-    except Exception as error:
-        raise LoggingError(f'Ошибка при извлечении статуса домашней работы: '
-                           f'{error}')
+
+    if (homework_name_key := 'homework_name') not in homework.keys():
+        raise KeyError(f'Ключа {homework_name_key} нет в словаре.')
+    homework_name = homework[homework_name_key]
+
+    if (status_key := 'status') not in homework.keys():
+        raise KeyError(f'Статуса {status_key} нет в словаре.')
+    status = homework[status_key]
+
+    if status not in HOMEWORK_VERDICTS:
+        raise LoggingError(f'Статуcа {status}, нет в возможных статусах.')
+    verdict = HOMEWORK_VERDICTS[status]
+
     return f'Изменился статус проверки работы "{homework_name}". {verdict}'
 
 
