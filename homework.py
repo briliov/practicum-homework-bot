@@ -18,7 +18,6 @@ from constants import (
     HEADERS,
     HOMEWORK_VERDICTS,
 )
-from errors import LoggingError, LoggingCriticalError
 
 
 logger = logging.getLogger(__name__)
@@ -31,178 +30,90 @@ handler.setFormatter(formatter)
 logger.addHandler(handler)
 
 
-"""
-PS >
-Я не стал убирать «/» из DocSring'ов, потому что:
-1. Линтер постоянно ругается на необходисть наличия «.», в первой строке, хотя
-сторока ещё не завершена, потому что на следующей строке прододжение.
-2. Отображение в функциях VSC значительно ухудшилось: неккоректные отображения
-переносов и выделения параметров.
-"""
-
-
 def check_tokens() -> None:
-    """.
-    Проверяет доступность переменных окружения, необходимых для работы \
-    программы.
+    """Проверяет доступность переменных окружения необходимых для работы."""
+    tokens = {'PRACTICUM_TOKEN': PRACTICUM_TOKEN,
+              'TELEGRAM_TOKEN': TELEGRAM_TOKEN,
+              'TELEGRAM_CHAT_ID': TELEGRAM_CHAT_ID}
 
-    Args
-    ----
-    None : Функция не принимает аргументов.
-
-    Raises
-    ------
-    LoggingCriticalError : Возникает при отсутствии переменных окружения и \
-    логгируется критическая ошибка.
-
-    Returns
-    -------
-    Out : Ничего не возвращает.
-    """
-    tokens = (PRACTICUM_TOKEN, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID)
-
-    if missing := {f'{token=}' for token in tokens if not token}:
-        raise LoggingCriticalError(
-            'Необходимо указать все переменные окружения: '
-            f'{", ".join(missing)}',
+    if missing := [name for name, value in tokens.items() if not value]:
+        msg: str = (
+            f'Не указанны следующие переменные окружения: {','.join(missing)}'
         )
+        logger.critical(msg)
+        raise ValueError(msg)
 
 
 def send_message(bot: TeleBot, message: str) -> bool:
-    """
-    Отправляет сообщение в чат с пользователем.
-
-    Args
-    ----
-    bot (Telebot) : Экземпляр Telegram бота.
-    message (str) : Передаваемое пользователю сообщение.
-
-    Raises
-    ------
-    ApiException : Возникает при ошибке отправки сообщения в Telegram чат и \
-    логгируется ошибка.
-
-    Returns
-    -------
-    bool : True, если сообщение успешно отправлено, иначе False.
-    """
+    """Отправляет сообщение в чат с пользователем."""
     try:
         bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=message)
     except ApiException as error:
-        LoggingError(f'Ошибка при отправке сообщения в Telegram: {error}')
+        msg: str = f'Ошибка при отправке сообщения в Telegram: {error}'
+        logger.error(msg)
         return False
-    logger.debug(f'Успешно отправлено {message=}')
+    logger.debug(f'Успешно отправлено сообщение: {message=}')
     return True
 
 
 def get_api_answer(timestamp: int = 0) -> dict:
-    """
-    Делает запрос к единственному эндпоинту API-сервиса Практикум.Домашка \
-    с момента, указанного в timestamp.
-
-    Args
-    ----
-    timestamp (int) : Временная метка в формате Unix, с которой начинается \
-    поиск домашних работ. По умолчанию - 0, что означает, что будут \
-    возвращены все домашние работы.
-
-    Raises
-    ------
-    LoggingError : Возникает при ошибке запроса к API и логгируется ошибка. \
-    LoggingError : Возникает при несоответствии ответа API ожиданиям и \
-    логгируется ошибка.
-
-    Returns
-    -------
-    dict : Ответ API, приведённый к типам данных Python.
-    """
+    """Делает запрос к эндпоинту API-сервиса Практикум.Домашка."""
     try:
         response: Response = requests.get(
             ENDPOINT, headers=HEADERS, params={'from_date': timestamp})
     except requests.exceptions.RequestException as error:
-        raise LoggingError(f'Ошибка при запросе к основному API: {error}')
+        msg: str = f'Ошибка при запросе к основному API: {error}'
+        logger.error(msg)
+        raise ConnectionError(msg)
 
-    try:
-        if response.status_code != HTTPStatus.OK:
-            raise LoggingError(
-                f'Ответ API не соответствует ожиданиям: {response.status_code}'
-                ' != 200')
-    except LoggingError as error:
-        raise LoggingError(f'Ошибка при обработке ответа API: {error}')
+    if response.status_code != HTTPStatus.OK:
+        msg = (f'Эндпоинт {ENDPOINT} недоступен. Код ответа: '
+               f'{response.status_code}')
+        logger.error(msg)
+        raise ValueError(msg)
 
     return response.json()
 
 
 def check_response(response: dict) -> None:
-    """
-    Проверяет ответ API на соответствие документации из урока.
-    Args
-    ----
-    response (dict) : Ответ API, приведённый к типам данных Python.
+    """Проверяет ответ API на соответствие документации из урока."""
+    if not isinstance(response, dict):
+        msg: str = ('Ответ API не является словарём: ',
+                    f'{type(response)} != dict')
+        logger.error(msg)
+        raise TypeError(msg)
 
-    Raises
-    ------
-    TypeError : Возникает при несоответствии типа данных ответа API и \
-    логгируется ошибка.
-    KeyError : Возникает при отсутствии ключа 'homeworks' в ответе API и \
-    логгируется ошибка.
-    TypeError : Возникает при несоответствии типа данных по ключу 'homeworks' \
-    и логгируется ошибка.
+    if (homeworks_key := 'homeworks') not in response.keys():
+        msg: str = f'Ключа {homeworks_key} нет в словаре: {response.keys()=}'
+        logger.error(msg)
+        raise KeyError(msg)
+    homeworks = response[homeworks_key]
 
-    Returns
-    -------
-    Out : Ничего не возвращает, но проверяет ответ API на соответствие \
-    документации из урока.
-    """
-    try:
-        if not isinstance(response, dict):
-            raise TypeError('Ответ API не является словарём: ',
-                            f'{type(response)} != dict')
-
-        if (homeworks_key := 'homeworks') not in response.keys():
-            raise KeyError(f'Ключа {homeworks_key} нет в словаре.')
-        homeworks = response[homeworks_key]
-
-        if not isinstance(homeworks, list):
-            raise TypeError(f'Значение ключа {homeworks_key} должен быть'
-                            f'списком: {type(homeworks)} != list')
-    except Exception as error:
-        LoggingError(f'Ошибка при проверке ответа API: {error}')
-        raise error
+    if not isinstance(homeworks, list):
+        msg: str = (f'Значение ключа {homeworks_key} должен быть списком: '
+                    f'{type(homeworks)} != list')
+        logger.error(msg)
+        raise TypeError(msg)
 
 
 def parse_status(homework: dict) -> str:
-    """
-    Извлекает из информации о конкретной домашней работе статус этой работы \
-    и формирует подготовленную для отправки в Telegram строку с одним из \
-    вердиктов словаря `HOMEWORK_VERDICTS`, в зависимости от статуса.
-
-    Args
-    ----
-    homework (dict) : Словарь с информацией о конкретной домашней работе.
-
-    Raises
-    ------
-    KeyError : Возникает при отсутствии ключей 'homework_name' или 'status' в \
-    словаре `homework` и логгируется ошибка.
-    KeyError : Возникает при отсутствии статуса домашней работы в словаре \
-    `HOMEWORK_VERDICTS` и логгируется ошибка.
-
-    Returns
-    -------
-    str : Подготовленная для отправки в Telegram строка, содержащая один из \
-    вердиктов словаря `HOMEWORK_VERDICTS`.
-    """
+    """Извлекает о конкретной домашней работе статус этой работы."""
     if (homework_name_key := 'homework_name') not in homework.keys():
-        raise KeyError(f'Ключа {homework_name_key} нет в словаре.')
+        msg: str = f'Ключа {homework_name_key} нет в словаре.'
+        logger.error(msg)
+        raise KeyError(msg)
     homework_name = homework[homework_name_key]
 
     if (status_key := 'status') not in homework.keys():
-        raise KeyError(f'Статуса {status_key} нет в словаре.')
+        msg: str = f'Статуса {status_key} нет в словаре.'
+        logger.error(msg)
+        raise KeyError(msg)
     status = homework[status_key]
 
     if status not in HOMEWORK_VERDICTS:
-        raise LoggingError(f'Статуcа {status}, нет в возможных статусах.')
+        msg: str = f'Статуcа {status}, нет в возможных статусах.'
+        logger.error(msg)
+        raise ValueError(msg)
     verdict = HOMEWORK_VERDICTS[status]
 
     return f'Изменился статус проверки работы "{homework_name}". {verdict}'
@@ -231,7 +142,7 @@ def main():
             else:
                 logging.debug('Нет новых статусов домашних работ.')
         except Exception as error:
-            LoggingError((failure := f'Сбой в работе программы: {error}'))
+            logger.error(failure := f'Сбой в работе программы: {error}')
             send_message(bot, failure)
         time.sleep(RETRY_PERIOD)
 
