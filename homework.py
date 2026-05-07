@@ -45,7 +45,11 @@ def check_tokens() -> None:
 
 def send_message(bot: TeleBot, message: str) -> bool:
     """Отправляет сообщение в чат с пользователем."""
-    bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=message)
+    try:
+        bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=message)
+    except Exception as error:
+        logger.error(f'Ошибка при отправке сообщения в Telegram: {error}')
+        return False
     logger.debug(f'Успешно отправлено сообщение: {message=}')
     return True
 
@@ -107,6 +111,7 @@ def main():
     timestamp = int(time.time())
 
     prv_message: str | None = None
+    prv_error_message: str | None = None
     while True:
         try:
             answer: dict = get_api_answer(timestamp)
@@ -119,8 +124,13 @@ def main():
                     prv_message: str | None = message
             else:
                 logger.debug('Нет новых статусов домашних работ.')
+            prv_error_message: str | None = None
         except Exception as error:
-            logger.error(f'Сбой в работе программы: {error}')
+            error_message: str | None = f'Сбой в работе программы: {error}'
+            if error_message != prv_error_message:
+                logger.error(error_message)
+                send_message(bot, error_message)
+                prv_error_message: str | None = error_message
         time.sleep(RETRY_PERIOD)
 
 
