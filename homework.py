@@ -46,12 +46,7 @@ def check_tokens() -> None:
 
 def send_message(bot: TeleBot, message: str) -> bool:
     """Отправляет сообщение в чат с пользователем."""
-    try:
-        bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=message)
-    except ApiException as error:
-        msg: str = f'Ошибка при отправке сообщения в Telegram: {error}'
-        logger.error(msg)
-        return False
+    bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=message)
     logger.debug(f'Успешно отправлено сообщение: {message=}')
     return True
 
@@ -62,15 +57,11 @@ def get_api_answer(timestamp: int = 0) -> dict:
         response: Response = requests.get(
             ENDPOINT, headers=HEADERS, params={'from_date': timestamp})
     except requests.exceptions.RequestException as error:
-        msg: str = f'Ошибка при запросе к основному API: {error}'
-        logger.error(msg)
-        raise ConnectionError(msg)
+        raise ConnectionError(f'Ошибка при запросе к основному API: {error}')
 
     if response.status_code != HTTPStatus.OK:
-        msg = (f'Эндпоинт {ENDPOINT} недоступен. Код ответа: '
-               f'{response.status_code}')
-        logger.error(msg)
-        raise ValueError(msg)
+        raise ValueError(f'Эндпоинт {ENDPOINT} недоступен. Код ответа: '
+                         f'{response.status_code}' != {HTTPStatus.OK})
 
     return response.json()
 
@@ -78,42 +69,31 @@ def get_api_answer(timestamp: int = 0) -> dict:
 def check_response(response: dict) -> None:
     """Проверяет ответ API на соответствие документации из урока."""
     if not isinstance(response, dict):
-        msg: str = ('Ответ API не является словарём: ',
-                    f'{type(response)} != dict')
-        logger.error(msg)
-        raise TypeError(msg)
+        raise TypeError('Ответ API не является словарём: ',
+                        f'{type(response)} != dict')
 
     if (homeworks_key := 'homeworks') not in response.keys():
-        msg: str = f'Ключа {homeworks_key} нет в словаре: {response.keys()=}'
-        logger.error(msg)
-        raise KeyError(msg)
+        raise KeyError(f'Ключа {homeworks_key} нет в словаре: '
+                       f'{response.keys()=}')
     homeworks = response[homeworks_key]
 
     if not isinstance(homeworks, list):
-        msg: str = (f'Значение ключа {homeworks_key} должен быть списком: '
-                    f'{type(homeworks)} != list')
-        logger.error(msg)
-        raise TypeError(msg)
+        raise TypeError(f'Значение ключа {homeworks_key} должен быть списком: '
+                        f'{type(homeworks)} != list')
 
 
 def parse_status(homework: dict) -> str:
     """Извлекает о конкретной домашней работе статус этой работы."""
     if (homework_name_key := 'homework_name') not in homework.keys():
-        msg: str = f'Ключа {homework_name_key} нет в словаре.'
-        logger.error(msg)
-        raise KeyError(msg)
+        raise KeyError(f'Ключа {homework_name_key} нет в словаре.')
     homework_name = homework[homework_name_key]
 
     if (status_key := 'status') not in homework.keys():
-        msg: str = f'Статуса {status_key} нет в словаре.'
-        logger.error(msg)
-        raise KeyError(msg)
+        raise KeyError(f'Статуса {status_key} нет в словаре.')
     status = homework[status_key]
 
     if status not in HOMEWORK_VERDICTS:
-        msg: str = f'Статуcа {status}, нет в возможных статусах.'
-        logger.error(msg)
-        raise ValueError(msg)
+        raise ValueError(f'Статуcа {status}, нет в возможных статусах.')
     verdict = HOMEWORK_VERDICTS[status]
 
     return f'Изменился статус проверки работы "{homework_name}". {verdict}'
@@ -126,7 +106,6 @@ def main():
     bot = TeleBot(TELEGRAM_TOKEN)  # type: ignore
 
     timestamp = int(time.time())
-    timestamp = 0
 
     prv_message: str | None = None
     while True:
@@ -140,10 +119,9 @@ def main():
                     send_message(bot, message)
                     prv_message: str | None = message
             else:
-                logging.debug('Нет новых статусов домашних работ.')
+                logger.debug('Нет новых статусов домашних работ.')
         except Exception as error:
-            logger.error(failure := f'Сбой в работе программы: {error}')
-            send_message(bot, failure)
+            logger.error(f'Сбой в работе программы: {error}')
         time.sleep(RETRY_PERIOD)
 
 
