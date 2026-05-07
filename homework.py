@@ -1,7 +1,6 @@
 import sys
 
 from telebot import TeleBot
-from telebot.apihelper import ApiException
 
 import requests
 from requests import Response
