@@ -1,5 +1,9 @@
 # Homework Status Telegram Bot
 
+<!-- TECH_STACK:START layout="inline" -->
+<!-- TECH_STACK:END -->
+
+
 Automated Telegram bot that polls the Yandex Practicum REST API at regular intervals and sends real-time notifications when a submitted project changes its review status.
 
 ## Key Features
@@ -9,26 +13,6 @@ Automated Telegram bot that polls the Yandex Practicum REST API at regular inter
 - **Fault Tolerance & Deduplication:** Handles network timeouts, invalid HTTP status codes, and malformed JSON responses gracefully, forwarding critical error alerts to Telegram without spamming duplicate messages.
 - **Structured Logging:** Outputs detailed diagnostic logs (`DEBUG`, `INFO`, `ERROR`, `CRITICAL`) to stdout for easy monitoring in production environments.
 
-## Tech Stack
-
-- **Language:** Python 3.9+
-- **Bot Framework:** `python-telegram-bot`
-- **HTTP Client:** `requests`
-- **Configuration:** `python-dotenv`
-- **Testing & Linting:** `pytest`, `flake8`
-
-## Project Structure
-
-~~~text
-practicum-homework-bot/
-├── tests/             # Pytest unit test suite
-├── constants.py       # API endpoints, polling intervals, and status mappings
-├── homework.py        # Core polling loop, API client, and Telegram notifier
-├── Procfile           # Process declaration for PaaS deployment
-├── pytest.ini         # Pytest configuration
-├── requirements.txt   # Project dependencies
-└── setup.cfg          # Flake8 linter rules
-~~~
 
 ## Quick Start
 
