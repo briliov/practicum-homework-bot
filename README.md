@@ -1,6 +1,11 @@
 # Homework Status Telegram Bot
 
 <!-- TECH_STACK:START layout="inline" -->
+<p>
+  <a href="https://github.com/briliov?tab=repositories&topic=python"><img src="https://raw.githubusercontent.com/briliov/gh-readme-hub/master/assets/badges/python.svg" alt="PYTHON" vspace="4" hspace="3"></a>
+  <a href="https://github.com/briliov?tab=repositories&topic=requests"><img src="https://raw.githubusercontent.com/briliov/gh-readme-hub/master/assets/badges/requests.svg" alt="REQUESTS" vspace="4" hspace="3"></a>
+  <a href="https://github.com/briliov?tab=repositories&topic=telegram"><img src="https://raw.githubusercontent.com/briliov/gh-readme-hub/master/assets/badges/telegram.svg" alt="TELEGRAM" vspace="4" hspace="3"></a>
+</p>
 <!-- TECH_STACK:END -->
 
 
